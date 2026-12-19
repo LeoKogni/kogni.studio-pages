@@ -1,5 +1,5 @@
 /* Use with the supplied fonts folder. Align values with tokens.json. */
-@font-face{font-family:"Inter";font-style:normal;font-weight:700;font-display:swap;src:url("./fonts/Inter-Bold.woff2") format("woff2")}
+@font-face{font-family:"Space Grotesk";font-style:normal;font-weight:700;font-display:swap;src:url("./fonts/SpaceGrotesk-Bold.woff2") format("woff2")}
 @font-face{font-family:"Open Sans";font-style:normal;font-weight:300;font-display:swap;src:url("./fonts/OpenSans-Light.woff2") format("woff2")}
 @font-face{font-family:"Open Sans";font-style:normal;font-weight:400;font-display:swap;src:url("./fonts/OpenSans-Regular.woff2") format("woff2")}
 @font-face{font-family:"Open Sans";font-style:normal;font-weight:600;font-display:swap;src:url("./fonts/OpenSans-Semibold.woff2") format("woff2")}
@@ -108,7 +108,7 @@ header.solid,header.expanded { background:rgba(0,2,18,.966); box-shadow:0 1px 0 
 .bar { display:flex;gap:20px;align-items:center;justify-content:space-between;height:var(--header) }
 .bar.wrap {width:min(1450px,93%)}
 .brand { flex:none; display:inline-flex;min-height:44px;align-items:center }
-header .brand { font:700 28px/1 "Inter",var(--sans); letter-spacing:-.035em; white-space:nowrap }
+header .brand { font:700 28px/1 "Space Grotesk",var(--sans); letter-spacing:-.029em; white-space:nowrap }
 #navigation,.languages { display:flex;align-items:center }
 #navigation { gap:clamp(14px,1.55vw,28px) }
 #navigation a,.languages a,.menu { min-height:44px;display:inline-flex;align-items:center;font-size:.855rem; font-weight:400;letter-spacing:-.015em;white-space:nowrap }
