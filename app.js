@@ -311,17 +311,284 @@
   });
 })();
 
+(()=>{
+'use strict';
+/* Dopamina.Media · Opera Game
+   All times are seconds. One step is one side's turn, also called a ply.
+   Board axes in model space: a1 is (-3.5, -3.5), positive Z is up. */
+const notation = 'e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 Qxf3 dxe5 Bc4 Nf6 Qb3 Qe7 Nc3 c6 Bg5 b5 Nxb5 cxb5 Bxb5+ Nbd7 O-O-O Rd8 Rxd7 Rxd7 Rd1 Qe6 Bxd7+ Nxd7 Qb8+ Nxb8 Rd8#'.split(' ');
+const moves = 'e2e4 e7e5 g1f3 d7d6 d2d4 c8g4 d4e5 g4f3 d1f3 d6e5 f1c4 g8f6 f3b3 d8e7 b1c3 c7c6 c1g5 b7b5 c3b5 c6b5 c4b5 b8d7 e1c1 a8d8 d1d7 d8d7 h1d1 e7e6 b5d7 f6d7 b3b8 d7b8 d1d8'.split(' ');
+const CAM = [[2.0475270748138428,1.1061580181121826,-0.38497835397720337,14.79367446899414],[0.619557797908783,-1.6570820808410645,-2.115529775619507,13.349456787109375],[-0.22346603870391846,0.5976868867874146,-0.7699567079544067,28.46452522277832]];
+const CELLS = {"p":{"x":0,"y":0,"w":270,"h":438,"ax":135,"ay":342,"ppu":256},"r":{"x":270,"y":0,"w":270,"h":438,"ax":135,"ay":342,"ppu":256},"k":{"x":540,"y":0,"w":270,"h":438,"ax":135,"ay":342,"ppu":256},"q":{"x":810,"y":0,"w":270,"h":438,"ax":135,"ay":342,"ppu":256},"b":{"x":1080,"y":0,"w":270,"h":438,"ax":135,"ay":342,"ppu":256},"n":{"x":1350,"y":0,"w":270,"h":438,"ax":135,"ay":342,"ppu":256},"P":{"x":0,"y":438,"w":270,"h":438,"ax":135,"ay":342,"ppu":256},"R":{"x":270,"y":438,"w":270,"h":438,"ax":135,"ay":342,"ppu":256},"K":{"x":540,"y":438,"w":270,"h":438,"ax":135,"ay":342,"ppu":256},"Q":{"x":810,"y":438,"w":270,"h":438,"ax":135,"ay":342,"ppu":256},"B":{"x":1080,"y":438,"w":270,"h":438,"ax":135,"ay":342,"ppu":256},"N":{"x":1350,"y":438,"w":270,"h":438,"ax":135,"ay":342,"ppu":256}};
+const N = moves.length;
+const TAU = 2*Math.PI;
+const clamp = (x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+const mix = (a,b,t)=>a+(b-a)*t;
+const smooth = t=>(t=clamp(t), t*t*(3-2*t));
+const ease = t=>(t=clamp(t), t*t*t*(10+t*(6*t-15)));
+const square = s => [s.charCodeAt(0)-100.5,Number(s[1])-4.5];
+const state = {};
+['RNBQKBNR','PPPPPPPP','','','','','pppppppp','rnbqkbnr'].forEach((row,r)=>{
+  [...row].forEach((letter,i)=>{state['abcdefgh'[i]+(r+1)]=letter;});
+});
+const history = [{...state}];
+const phases = [{step:0, start:0, land:0, end:1.15, san:'', uci:''}];
+moves.forEach((uci,index)=>{
+  const from=uci.slice(0,2), to=uci.slice(2), step=index+1;
+  const piece=state[from], victim=state[to], san=notation[index];
+  const castle=san==='O-O-O', knight=piece.toUpperCase()==='N';
+  const [x,y]=square(from), [u,v]=square(to);
+  const start=phases[index].end;
+  const travel=castle?1.42:step===33?1.28:step===31?1.05:
+    knight?.85:Math.min(.98,.57+.074*Math.hypot(u-x,v-y));
+  const hold=step===33?4.4:step===31?1.65:step===32?1.11:
+    castle?.92:san.endsWith('+')?1.01:step===19||step===25?.98:.69;
+  phases.push({step,from,to,x,y,u,v,piece,victim,san,uci,castle,knight,start,land:start+travel,end:start+travel+hold,travel});
+  delete state[from]; state[to]=piece;
+  if(castle){delete state.a1; state.d1='R';}
+  history.push({...state});
+});
+const duration=phases[N].end;
+function frameAt(seconds) {
+  const time=clamp(seconds,0,duration);
+  const phase=phases.find(p=>p.end>time)||phases[N];
+  const t=phase.step?clamp((time-phase.start)/phase.travel):1;
+  return {time,phase,t,index:phase.step,settled:phase.step-Number(t<1)};
+}
+function project(x,y,z=0) {
+  const dot=m=>x*m[0]+y*m[1]+z*m[2]+m[3], d=dot(CAM[2]);
+  return {x:dot(CAM[0])/d,y:dot(CAM[1])*.85/d,k:29/12.58/d,d};
+}
+function layer(kind,x,y,z=0,alpha=1,active=false) {
+  const point=project(x,y,z),foot=project(x,y,0);
+  return {kind,x,y,z,point,foot,alpha,active};
+}
+function figures(frame) {
+  const {phase:p,index,t}=frame, list=[];
+  const sliding=index>0 && t<1;
+  const map=history[sliding?index-1:index];
+  for (const [s,k] of Object.entries(map)) {
+    if(sliding && (s===p.from || (p.castle&&s==='a1')))continue;
+    const victim=sliding && p.victim && s===p.to;
+    const vanish=victim?smooth((t-.36)/.35):0;
+    if(vanish>=1)continue;
+    list.push(layer(k,...square(s),.16*vanish,1-vanish,!sliding && s===p.to));
+  }
+  if(sliding) {
+    const move=p.castle?clamp(t/.56):t;
+    const progress=ease(move);
+    const arc=Math.sin(Math.PI*move);
+    const lift=p.knight?1.14:p.victim?.32:p.castle?.18:.149;
+    list.push(layer(p.piece,mix(p.x,p.u,progress),mix(p.y,p.v,progress),lift*arc*arc,1,true));
+    if(p.castle) {
+      const rr=clamp((t-.37)/.63), jump=Math.sin(Math.PI*rr)**2;
+      // The rook clears the newly castled king on a short arc above rank one.
+      list.push(layer('R',mix(-3.5,-.5,ease(rr)),-3.5-.09*jump,1.98*jump,1,true));
+    }
+  }
+  return list.sort((a,b)=>b.point.d-a.point.d || a.z-b.z);
+}
+function createPainter(ctx,atlas) {
+  const pts = s=>project(...square(s));
+  function tile(s,edge,fill,w) {
+    const [x,y]=square(s);
+    ctx.beginPath();
+    for (let i=0;i<4;i++) {
+      const a=project(x+[-.474,.474,.474,-.474][i],y+[-.474,-.474,.474,.474][i],.008);
+      if(i)ctx.lineTo(a.x,a.y);else ctx.moveTo(a.x,a.y);
+    }
+    ctx.closePath();ctx.fillStyle=fill;ctx.fill();
+    ctx.strokeStyle=edge;ctx.lineWidth=w;ctx.lineJoin='round';ctx.stroke();
+  }
+  function ellipse(x,y,rx,ry,fill,angle=0) {
+    ctx.beginPath();ctx.ellipse(x,y,rx,ry,angle,0,TAU);ctx.fillStyle=fill;ctx.fill();
+  }
+  function wash(p,rx,ry,rgb,opacity,rotation=0) {
+    ctx.save();ctx.translate(p.x,p.y);ctx.rotate(rotation);ctx.scale(rx,ry);
+    const g=ctx.createRadialGradient(0,0,.04,0,0,1);
+    g.addColorStop(0,'rgba('+rgb+','+opacity+')');
+    g.addColorStop(.51,'rgba('+rgb+','+opacity*.45+')');
+    g.addColorStop(1,'rgba('+rgb+',0)');
+    ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore();
+  }
+  function shadow(f) {
+    const p=f.foot, r=p.k*(f.kind.toUpperCase()==='P'?.275:.385);
+    const k=f.z, wide=r*(1.6+k*.63);
+    wash({x:p.x+r*.25+k*.009,y:p.y-r*.1},wide,wide*.64,'3,4,66',f.alpha*.68/(1+k*2),.17);
+    if(k<.29)wash(p,r*1.18,r*.97,'0,0,46',f.alpha*.78*(1-k/.29),.18);
+  }
+  function man(f,final) {
+    const a=CELLS[f.kind], p=f.point;
+    const s=p.k/a.ppu*(f.active?1+.077*final:1);
+    // The vertical vanishing point is finite. Project each axis from the same camera.
+    const top=project(f.x,f.y,f.z+1);
+    const h=p.k*.63808;
+    ctx.save();ctx.globalAlpha=f.alpha;
+    ctx.translate(p.x,p.y);
+    ctx.transform(s,0,-(top.x-p.x)*s/h,clamp((p.y-top.y)/h,.84,1.19)*s,0,0);
+    ctx.drawImage(atlas,a.x,a.y,a.w,a.h,-a.ax,-a.ay,a.w,a.h);
+    ctx.restore();
+  }
+  function ring(p,size,color,lw) {
+    ctx.beginPath();ctx.ellipse(p.x,p.y,size,size*.76,.16,0,TAU);
+    ctx.strokeStyle=color;ctx.lineWidth=lw;ctx.stroke();
+  }
+  function trail(a,b,frac,opacity,heavy,knight) {
+    if(frac<.005||opacity<.005)return;
+    ctx.save();ctx.globalAlpha=opacity;
+    const route=u=>{
+      const hop=knight?Math.sin(u*Math.PI):0;
+      return project(mix(a[0],b[0],u),mix(a[1],b[1],u),.015+hop*.59);
+    };
+    const start=route(0),end=route(frac);
+    ctx.beginPath();ctx.moveTo(start.x,start.y);
+    for(let j=1;j<=22;j++){const z=route(frac*j/22);ctx.lineTo(z.x,z.y);}
+    ctx.lineCap='round';ctx.lineJoin='round';
+    for (const [w,c] of [[.009,'rgba(30,123,255,.28)'],[.0046,'rgba(38,210,255,.5)'],[.00155,'#E7FFFF']]) {
+      ctx.lineWidth=w*(heavy?1.27:.91);ctx.strokeStyle=c;ctx.stroke();
+    }
+    ring(start,start.k*.115,'#C1FDFF',.0016);
+    const length=Math.hypot(start.x-end.x,start.y-end.y);
+    for(let j=1;j<Math.floor(length*146);j++){
+      const u=(j*.61803398875)%1, z=route(frac*u);
+      const x=z.x+Math.cos(j*261)*(.002+u*.009),y=z.y+Math.sin(j*519)*(.003+u*.01);
+      const R=(.00045+.00082*Math.abs(Math.cos(j*59)))*(heavy?1.2:1);
+      ellipse(x,y,R,R,'#C6FFFF');
+    }
+    ctx.restore();
+  }
+  function motes(s,amount,count,force) {
+    if(amount<=0||amount>=1)return;
+    const [x,y]=square(s);ctx.save();
+    ctx.globalAlpha=Math.sin(amount*Math.PI)**.7;
+    for(let j=0;j<count;j++){
+      const theta=j*2.39996, spread=(.25+.47*Math.sin(j*25)**2)*(.45+amount*force);
+      const p=project(x+spread*Math.sin(theta),y+spread*Math.cos(theta),
+        (.1+Math.sin(j*2.11)**2)*Math.sin(amount*Math.PI*.87)*force);
+      const radius=p.k*(.007+.015*Math.sin(j*4.03)**2)*(1-.45*amount);
+      ellipse(p.x,p.y,radius,radius,j%3===0?'#78DBFF':'#F1FFFF');
+    }
+    ctx.restore();
+  }
+  function paint(frame) {
+    const {index,phase:p,t,time}=frame;
+    const all=figures(frame), last=index===N;
+    ctx.save();
+    ctx.setTransform(ctx.canvas.width,0,0,ctx.canvas.height/.85,0,0);
+    ctx.clearRect(0,0,1,.85);
+    if(index) {
+      const alpha=last?1:1-.54*smooth((time-p.land)/.59);
+      ctx.save();ctx.globalAlpha=alpha;
+      tile(p.from,'#91CFFF','rgba(79,189,255,.21)',.0011);
+      tile(p.to,'#A6FFFF','rgba(44,187,255,.36)',.00165);
+      if(p.castle){tile('d1','#BCFFFE','rgba(51,166,250,.30)',.0013);}
+      const at=pts(p.to);
+      wash(at,at.k*.89,at.k*.65,'39,210,255',.50);
+      ctx.restore();
+      const k=ease(p.castle?t/.56:t);
+      trail([p.x,p.y],[p.u,p.v],k,alpha,last,p.knight);
+      if(p.castle)trail(square('a1'),square('d1'),ease((t-.37)/.63),alpha*.78,false,false);
+      if((p.san.endsWith('+')||last)&&t>.75){
+        ctx.save();ctx.globalAlpha=smooth((t-.75)/.25)*(last?.49:.8);
+        tile('e8','#D8C1FF','rgba(190,126,255,.36)',.0016);ctx.restore();
+      }
+    }
+    for(const f of all)shadow(f);
+    for(const f of all) {
+      if(f.active && index && t>.75){
+        const glow=last?1:clamp(1-(time-p.land)/.59,.32,1);
+        wash(f.foot,f.foot.k*.68,f.foot.k*.51,'56,212,255',.66*glow);
+        ring(f.foot,f.foot.k*(f.kind.toLowerCase()==='p'?.31:.424),'rgba(193,252,255,'+glow+')',.0018);
+      }
+      man(f,last?smooth((t-.68)/.32):0);
+    }
+    if(index){
+      if(p.victim)motes(p.to,(time-p.start-.40*p.travel)/.68,40,1.12);
+      motes(p.to,(time-p.land+.055)/(last?.93:.43),last?64:17,last?1.2:.74);
+      const landing=clamp((time-p.land+.05)/(last?.94:.39));
+      if(landing<1&&landing>0){
+        const at=pts(p.to);
+        ring(at,at.k*(.25+.44*landing),'rgba(192,245,255,'+(.85*(1-landing))+')',.00125);
+      }
+    }
+    ctx.restore();
+  }
+  return {paint};
+}
+// The hero owns the animation clock so the board and engraved lines pause together.
+class OperaGame extends HTMLElement {
+  connectedCallback() {
+    this.canvas=this.querySelector('canvas');
+    this.time=0;
+    this.wrapped=false;
+    this.resizeObserver=new ResizeObserver(()=>this.resize());
+    this.resizeObserver.observe(this);
+    this.ready=this.init();
+  }
+  disconnectedCallback() {
+    this.resizeObserver.disconnect();
+  }
+  async init() {
+    const board=this.querySelector('.opera-board');
+    const atlas=this.querySelector('.opera-atlas');
+    try {
+      await Promise.all([board.decode(),atlas.decode()]);
+      const ctx=this.canvas.getContext('2d');
+      if(!ctx)throw new Error('Canvas unavailable');
+      this.painter=createPainter(ctx,atlas);
+      this.resize();
+      this.querySelector('.opera-poster').remove();
+      board.hidden=false;
+    } catch {
+      // The supplied static position also covers image decode and canvas failures.
+      this.classList.add('fallback');
+      this.canvas.hidden=true;
+      this.painter=null;
+    }
+  }
+  resize() {
+    if(!this.painter||!this.clientWidth)return;
+    const width=clamp(Math.round(this.clientWidth*Math.min(2.5,window.devicePixelRatio||1)),260,2240);
+    if(width===this.canvas.width && this.painted!==undefined)return;
+    this.canvas.width=width;
+    this.canvas.height=Math.round(width*.85);
+    this.draw(true);
+  }
+  advance(seconds) {
+    if(!this.painter)return;
+    this.time+=seconds;
+    if(this.time>=duration){
+      this.time%=duration;
+      this.wrapped=true;
+    }
+    this.draw();
+  }
+  draw(force=false) {
+    const frame=frameAt(this.time);
+    const {phase:p,index,time}=frame;
+    const still=!index || time>p.land+(index===N?.94:.65);
+    if(force||!still||this.painted!==index||!this.still)this.painter.paint(frame);
+    this.painted=index;
+    this.still=still;
+    const alpha=Math.min(this.wrapped?smooth(time/.42):1,smooth((duration-time)/.48));
+    this.canvas.style.opacity=String(alpha);
+  }
+}
+if(!customElements.get('opera-game'))customElements.define('opera-game',OperaGame);
+})();
+
 // Optical threads form a moving banknote engraving. The artwork itself stays unwarped.
 (() => {
   const stage = document.querySelector('.stage');
-  const canvas = stage.querySelector('canvas');
+  const canvas = stage.querySelector('.filaments');
+  const game = stage.querySelector('opera-game');
   const motion = stage.querySelector('.motion');
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
   const preference = matchMedia('(prefers-reduced-motion: reduce)');
   let paused = preference.matches;
-  let visible = true, frame = 0, elapsed = 0, previous = 0;
+  let visible = true, frame = 0, elapsed = 0, previous = 0, lastMove = 0;
   let width, height, targetX=0.7, targetY=0.6, x=targetX, y=targetY;
   const ink=['#283aff','#3975ff','#448cff','#7361ff','#607dff'];
 
@@ -384,6 +651,8 @@
     ctx.globalCompositeOperation='source-over';
   }
   function step(now) {
+    if (lastMove) game.advance(Math.min(.115,(now-lastMove)/1000));
+    lastMove=now;
     if (!previous) previous=now;
     if (now-previous>=1000/30) {
       elapsed+=Math.min(55,now-previous);
@@ -395,9 +664,8 @@
   }
   function sync() {
     cancelAnimationFrame(frame);
-    previous=0;
+    previous=lastMove=0;
     motion.classList.toggle('paused', paused);
-    stage.classList.toggle('paused',paused);
     if (!paused && visible && !document.hidden) frame=requestAnimationFrame(step);
   }
   stage.addEventListener('pointermove',event=>{
