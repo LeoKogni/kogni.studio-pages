@@ -683,3 +683,277 @@ if(!customElements.get('opera-game'))customElements.define('opera-game',OperaGam
   new ResizeObserver(size).observe(canvas);
   size();sync();
 })();
+
+(()=>{
+'use strict';
+/* Dopamina.Media · Glass fingerprint
+   A rigid, beveled scanner passes over the full relief in each direction.
+   All positions are in the original artwork's image coordinates. */
+const WIDTH=1415, HEIGHT=1112, PERIOD=8;
+const LOW=91, HIGH=1002, PITCH=.030, AXIS=736;
+const clamp=(t,a=0,b=1)=>Math.max(a,Math.min(b,t));
+const tau=Math.PI*2;
+function position(t) {
+  // The fundamental and third harmonic give an even sweep with soft reversals.
+  const a=t*tau/PERIOD;
+  return (LOW+HIGH)*.5+(HIGH-LOW)*.5*(.940*Math.cos(a)+.060*Math.cos(3*a));
+}
+const START=1.508;
+function makeScanner(image,makeCanvas) {
+  const sx=312, sw=860, y0=28, sy=HEIGHT+2*y0;
+  const plate=makeCanvas(sw,sy);
+  const p=plate.getContext('2d',{willReadFrequently:true});
+  // In scanner coordinates each horizontal row is the cross-section of the
+  // print met by the inclined prism. The underlying artwork always stays still.
+  p.setTransform(1,PITCH,0,1,-sx,y0-PITCH*AXIS);
+  p.drawImage(image,0,0,WIDTH,HEIGHT);
+  const active=makeCanvas(sw,sy), light=active.getContext('2d');
+  const map=p.getImageData(0,0,sw,sy), pix=map.data;
+  const flux=new Float32Array(sw*sy);
+  for(let j=0,k=0;j<pix.length;j+=4,k++){
+    const g=pix[j+1], b=pix[j+2];
+    const f=clamp((b*.41+g*.59-31)/148);
+    flux[k]=f;
+    const energy=Math.pow(f,.86);
+    pix[j]=Math.min(255,energy*(52+g*.59));
+    pix[j+1]=Math.min(255,energy*(170+g*.45));
+    pix[j+2]=Math.min(255,energy*308);
+    pix[j+3]=255;
+  }
+  light.putImageData(map,0,0);
+  const power=(x,h)=>flux[clamp(Math.round(h)+y0,0,sy-1)*sw+clamp(Math.round(x)-sx,0,sw-1)];
+  const rayX=h=>736-(h-546)*.067;
+  // A contact line crossing the front face at an angle conveys depth.
+  const contact=(x,h)=>-1.8-.044*(x-rayX(h));
+  // Precompute each particle's emission time on a luminous ridge. Use the
+  // same periodic time basis throughout, including when reversing direction.
+  let seed=700185;
+  const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+  const bins=Array.from({length:PERIOD*30},()=>[]);
+  for(let j=0;j<62800;j++){
+    const birth=j*PERIOD/62800, h=position(birth), x=425+random()*640;
+    const offset=contact(x,h)+(random()+random()-1)*6;
+    const lit=power(x,h+offset);
+    if(lit<.052 || random()>.14+.90*Math.sqrt(lit))continue;
+    const fade=.14+random()**2*.38;
+    const large=random()>.963;
+    const v=(position(birth+.005)-position(birth-.005))*100;
+    const particle={birth,x,h,offset,fade,lit,vy:-(random()**2*235+42)-v*.08,
+      vx:(random()-.72)*78,size:large?1.55+random()*1.6:.68+random()*1.43,
+      large,phase:random()*tau};
+    for(let b=Math.floor(birth*30);b<=Math.floor((birth+fade)*30);b++)bins[b%bins.length].push(particle);
+  }
+  function gradient(ctx,x0,y0,x1,y1,stops){
+    const g=ctx.createLinearGradient(x0,y0,x1,y1);
+    for(const [a,c] of stops)g.addColorStop(a,c);
+    return g;
+  }
+  function haloSprite(stops){
+    const out=makeCanvas(128,128), ctx=out.getContext('2d');
+    const g=ctx.createRadialGradient(64,64,0,64,64,64);
+    for(const [a,c] of stops)g.addColorStop(a,c);
+    ctx.fillStyle=g;ctx.fillRect(0,0,128,128);
+    return out;
+  }
+  const halo=haloSprite([[0,'#e7fdff'],[.09,'#94f6fff0'],[.24,'#21c7ff99'],[.48,'#195dff4a'],[.81,'#0a34ff12'],[1,'#071aff00']]);
+  const soft=haloSprite([[0,'#1ca8ffca'],[.32,'#126bff78'],[.68,'#073bff2b'],[1,'#081cff00']]);
+  const prismHalf=365;
+  function draw(ctx,t) {
+    const clock=((t%PERIOD)+PERIOD)%PERIOD;
+    const h=position(clock), mid=rayX(h);
+    const phase=clock*tau/PERIOD;
+    const velocity=(position(clock+.005)-position(clock-.005))*100;
+    const after=clamp(-velocity/308,-1,1);
+    const center=mid-sx;
+    ctx.save();
+    ctx.translate(mid,h-PITCH*(mid-AXIS));
+    ctx.transform(1,-PITCH,0,1,0,0);
+    const L=-prismHalf,R=prismHalf;
+    // Extruded cross-section of the prism, projected in parallel perspective.
+    const A=[L,-15],B=[R-20,-15],C=[R,-8],D=[L+20,-8],
+      E=[L,9],F=[R-20,9],G=[R,16],H=[L+20,16];
+    function path(points,closed=false) {
+      ctx.beginPath();ctx.moveTo(...points[0]);
+      for(let i=1;i<points.length;i++)ctx.lineTo(...points[i]);
+      if(closed)ctx.closePath();
+    }
+    function polygon(points,color){path(points,true);ctx.fillStyle=color;ctx.fill()}
+    function edge(points,width,color){
+      path(points);ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke();
+    }
+    function glow(x,y,rx,ry,intensity=1,sprite=halo) {
+      ctx.globalAlpha=clamp(intensity);
+      ctx.drawImage(sprite,x-rx,y-ry,rx*2,ry*2);
+      ctx.globalAlpha=1;
+    }
+    function strip(src,y,offset,height,srcHeight,dx=0){
+      ctx.drawImage(src,center+L-5+dx,y0+h+offset,2*prismHalf+10,srcHeight,L-5,y,2*prismHalf+10,height);
+    }
+    ctx.lineJoin='round';ctx.lineCap='round';
+    // Locally illuminate the actual surface detail with a shallow afterglow.
+    const above=64-30*after, below=64+30*after;
+    ctx.globalCompositeOperation='lighter';
+    glow(0,0,428,84,.22,soft);
+    glow(0,0,406,34,.28,soft);
+    const windows=[[above,below,.035],[above*.82,below*.82,.04],[above*.68,below*.68,.05],[above*.54,below*.54,.055],[above*.4,below*.4,.065],[above*.3,below*.3,.075],[15,15,.09],[10,10,.105]];
+    for(const [a,b,intensity] of windows){
+      ctx.globalAlpha=intensity;
+      strip(active,-a,-a,a+b,a+b);
+    }
+    ctx.globalAlpha=1;
+    // Refract the stationary ridges through the top, front and bottom bevels.
+    ctx.globalCompositeOperation='source-over';
+    function glass(points,top,height,offset,depth,shift,alpha){
+      ctx.save();path(points,true);ctx.clip();
+      ctx.globalAlpha=alpha;
+      strip(plate,top,offset,height,depth,shift);ctx.restore();
+    }
+    glass([A,B,C,D],-16,9,-20,4,6,.72);
+    glass([D,C,G,H],-9,26,-6,17,-4,.72);
+    glass([E,F,G,H],8,9,13,5,7,.60);
+    polygon([D,C,G,H],gradient(ctx,0,-8,0,16,[
+      [0,'#4bbbff97'],[.09,'#084ece70'],[.38,'#051d831b'],[.68,'#00296750'],[.89,'#164bc687'],[1,'#c5ffffaa']
+    ]));
+    polygon([A,B,C,D],gradient(ctx,L,0,R,0,[
+      [0,'#a2e5ffed'],[.08,'#428dff77'],[.43,'#0d6dff3a'],[.8,'#57cbff69'],[1,'#b8ecffe6']
+    ]));
+    polygon([E,F,G,H],gradient(ctx,0,9,0,16,[[0,'#319dff24'],[.45,'#0e48ce8a'],[1,'#75d8ffc1']]));
+    ctx.globalCompositeOperation='lighter';
+    const rim=gradient(ctx,L,0,R,0,[[0,'#ddffff'],[.05,'#67bfff'],[.25,'#1b88ea'],[.49,'#4b9aff'],[.69,'#1b81af'],[.92,'#46acff'],[1,'#bdffff']]);
+    for(const [points,alpha,width] of [[[A,B],.95,1.65],[[D,C],.69,1.12],[[E,F],.62,1.15],[[H,G],.94,1.65]]){
+      ctx.globalAlpha=alpha*.24;edge(points,width*4.3,'#147aff');
+      ctx.globalAlpha=alpha;edge(points,width,rim);
+    }
+    ctx.globalAlpha=1;
+    // Reflecting end facets and narrow moving highlights on polished edges.
+    for(const X of [L,R-20]){
+      const a=[X,-15],d=[X+20,-8],e=[X,9],f=[X+20,16];
+      ctx.globalCompositeOperation='source-over';
+      polygon([a,d,f,e],gradient(ctx,X,-12,X+20,15,[
+        [0,'#c2edffde'],[.18,'#2376ecb5'],[.44,'#10147e91'],[.75,'#0057b1a3'],[1,'#c9efffe3']
+      ]));
+      polygon([a,[X+9,-3],d],'#8ae2ffb2');
+      polygon([e,[X+10,4],f],'#59c6ffe9');
+      ctx.globalCompositeOperation='lighter';
+      edge([a,d,f,e,a],1.35,'#82d3ff');
+      edge([a,d],2.5,'#b5edff');edge([e,f],2.1,'#77caff');
+      edge([[X+2,-9],[X+17,0]],1.3,'#3e8bee');
+      edge([[X+2,3],[X+18,10]],1.4,'#318af8');
+      glow(X+10,1,50,45,.49,soft);
+      glow(X+3,-13,29,10,.87);glow(X+18,14,25,10,.79);
+    }
+    const glint=313*Math.sin(phase+.27);
+    glow(glint,-14.6,99,3.5,.68);glow(-glint,15.5,82,3,.55);
+    // The scan is brightest where the beam strikes an actual ridge.
+    let strength=0;
+    for(let x=-310;x<=312;x+=4){
+      const y=contact(mid+x,h),r=power(mid+x,h+y);
+      const z=Math.max(r,.52*power(mid+x,h+y-3),.6*power(mid+x,h+y+4));
+      if(z<.04)continue;
+      strength+=z;
+      const pulse=.86+.14*Math.sin(phase*8+x*.109);
+      glow(x,y,19,13,z*.65*pulse);
+      glow(x,y,11,3.4,z*.87*pulse);
+      if(z>.24)glow(x,y,-1+18*z,19+17*z,.28*z,soft);
+    }
+    const lum=clamp(strength/26);
+    ctx.save();ctx.transform(1,-.044,0,1,0,-1.8);
+    glow(0,0,307,7,.35*lum);
+    glow(0,0,380,26,.22*lum,soft);
+    ctx.restore();
+    const live=bins[Math.floor(clock*30)%bins.length];
+    for(const s of live){
+      const age=(clock-s.birth+PERIOD)%PERIOD, f=age/s.fade;
+      if(f>=1)continue;
+      const tail=1-f;
+      const x=s.x-mid+s.vx*age+Math.sin(9*age+s.phase)*age*9;
+      const y=(s.h-h)*(.083+.21*f)+s.offset+s.vy*age+78*age*age;
+      const a=tail*Math.sqrt(tail)*(.54+.46*Math.sin(s.phase+age*13)**2)*(.48+.52*s.lit);
+      const r=s.size*(1-.38*f);
+      if(s.large){
+        glow(x,y,r*4.6,r*4.6,a*.92);
+        if(a>.55)glow(x,y,1.4,8,a*.60);
+      }
+      ctx.fillStyle=s.large?'#f4ffff':'#7be9ff';ctx.globalAlpha=clamp(a*2.3);
+      ctx.fillRect(x-r/2,y-r/2,r,r);
+    }
+    ctx.restore();
+  }
+  return {draw};
+}
+
+// Keep the supplied scan on its own clock and leave document language to the site.
+const stage=document.querySelector('#perimeter .fingerprint');
+if(!stage)return;
+const artwork=stage.querySelector('img'),screen=stage.querySelector('canvas'),control=stage.querySelector('button');
+const ctx=screen.getContext('2d',{alpha:false});
+if(!ctx)return;
+const motion=matchMedia('(prefers-reduced-motion: reduce)');
+let playing=!motion.matches, inView=!('IntersectionObserver' in window);
+let clock=START,previous=0,task=0,ready=false,lastY=0,renderer,back;
+let kx=1,ky=1;
+const create=(width,height)=>{
+  const c=document.createElement('canvas');c.width=width;c.height=height;return c;
+};
+function draw(){
+  const y=position(clock);
+  // Repaint only the part of the image the glass and its light can touch.
+  const left=Math.floor(248*kx),top=Math.max(0,Math.floor((Math.min(lastY,y)-213)*ky));
+  const w=Math.ceil(973*kx),h=Math.min(screen.height,Math.ceil((Math.max(lastY,y)+213)*ky))-top;
+  ctx.drawImage(back,left,top,w,h,left,top,w,h);
+  ctx.save();ctx.scale(kx,ky);renderer.draw(ctx,clock);ctx.restore();
+  lastY=y;
+}
+function fit(){
+  if(!ready||!stage.clientWidth)return;
+  const w=Math.round(clamp(stage.getBoundingClientRect().width*Math.min(3,window.devicePixelRatio||1),320,1800));
+  const h=Math.round(w*HEIGHT/WIDTH);
+  if(back&&w===screen.width&&h===screen.height)return;
+  screen.width=w;screen.height=h;kx=w/WIDTH;ky=h/HEIGHT;
+  back=create(w,h);const b=back.getContext('2d');
+  b.imageSmoothingQuality='high';b.drawImage(artwork,0,0,w,h);
+  ctx.drawImage(back,0,0);lastY=position(clock);draw();
+  screen.hidden=false;
+}
+function frame(now){
+  if(!playing||!inView||document.hidden)return;
+  if(previous){
+    const dt=now-previous;
+    if(dt<1000/65){task=requestAnimationFrame(frame);return}
+    clock=(clock+Math.min(.1,dt/1000))%PERIOD;
+  }
+  previous=now;draw();task=requestAnimationFrame(frame);
+}
+function refresh(){
+  cancelAnimationFrame(task);
+  task=0;
+  previous=0;
+  control.classList.toggle('paused',!playing);
+  if(!inView||document.hidden||!artwork.naturalWidth)return;
+  if(!ready){
+    try {
+      renderer=makeScanner(artwork,create);
+      ready=true;
+      fit();
+    } catch {
+      // The original still remains visible if the browser cannot sample the artwork.
+      ready=false;
+      return;
+    }
+    control.hidden=false;
+  }
+  if(playing)task=requestAnimationFrame(frame);
+}
+control.addEventListener('click',()=>{playing=!playing;refresh()});
+motion.addEventListener('change',event=>{playing=!event.matches;refresh()});
+document.addEventListener('visibilitychange',refresh);
+window.addEventListener('pageshow',refresh);
+if('ResizeObserver' in window)new ResizeObserver(fit).observe(stage);
+else window.addEventListener('resize',fit);
+if('IntersectionObserver' in window)new IntersectionObserver(entries=>{
+  inView=entries[entries.length-1].isIntersecting;
+  refresh();
+}).observe(stage);
+if(artwork.complete)refresh();
+else artwork.addEventListener('load',refresh,{once:true});
+})();
