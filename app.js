@@ -14,7 +14,12 @@
   const localize = pair => pair[locale() === 'en' ? 0 : 1];
   const ui = key => localize(config.ui[key]);
   const updateIntent = () => { submit.textContent = submit.disabled ? ui('busy') : localize(config.submit[intent.value]); };
-  const clearStatus = () => { status.textContent = ''; };
+  let statusKey = '';
+  function setStatus(key = '') {
+    statusKey = key;
+    status.textContent = key ? ui(key) : '';
+    if (key === 'failed') status.append(' ', $('.contact-intro .email').cloneNode(true), '.');
+  }
   const hideMenu = () => {
     header.classList.remove('expanded');
     menu.setAttribute('aria-expanded','false');
@@ -75,7 +80,7 @@
       $('link[rel="canonical"]').href = page.href;
       $('meta[property="og:url"]').content = page.href;
     }
-    clearStatus();
+    setStatus(statusKey);
     updateIntent();
     $$('input, textarea').forEach(field => field.setCustomValidity(''));
     if (writeUrl && /^https?:$/.test(location.protocol)) {
@@ -226,17 +231,18 @@
     if (e.target === dialog && (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)) dialog.close();
   }));
 
-  // Inquiry drafts use textContent only. The recipient and subject never contain user input.
+  // The offline version prepares a draft. Configured sites submit directly.
   form.hidden = false;
   $$('[data-intent]').forEach(link => link.addEventListener('click', () => {
+    if (submit.disabled) return;
     intent.value = link.dataset.intent;
-    clearStatus();
+    setStatus();
     updateIntent();
   }));
   intent.addEventListener('change', updateIntent);
   form.addEventListener('input', event => {
     event.target.setCustomValidity('');
-    clearStatus();
+    setStatus();
   });
   updateIntent();
   function prepareEmail(payload) {
@@ -257,7 +263,7 @@
     // Keep a readable fallback if the OS has no registered mail handler.
     if (href.length <= 1900) location.href = href;
   }
-  $('#copy').addEventListener('click', async () => {
+  $('#copy')?.addEventListener('click', async () => {
     const box = $('#draft textarea');
     try {
       await navigator.clipboard.writeText(box.value);
@@ -268,28 +274,33 @@
       $('#draft [role=status]').textContent = ui('manual');
     }
   });
-  draft.addEventListener('close', () => {
+  draft?.addEventListener('close', () => {
     $('#retry').href = 'mailto:' + config.email;
     $('#draft textarea').value = '';
   });
   async function post(payload) {
-    submit.disabled = true;
+    // Prevent edits and duplicate sends while the response is outstanding.
+    const fields = $$('#inquiry input, #inquiry select, #inquiry textarea, #submit');
+    fields.forEach(field => { field.disabled = true; });
     updateIntent();
+    setStatus('busy');
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10000);
+    const timer = setTimeout(() => controller.abort(), 15000);
     try {
+      if (location.protocol === 'file:') throw new Error('Open the hosted form to submit');
       const response = await fetch(config.endpoint, {
         method:'POST', headers:{'Content-Type':'application/json','Accept':'application/json'},
-        body:JSON.stringify(payload), credentials:'omit', redirect:'error', signal:controller.signal
+        body:JSON.stringify(payload), mode:'cors', credentials:'omit', redirect:'error',
+        referrerPolicy:'no-referrer', cache:'no-store', signal:controller.signal
       });
       if (!response.ok || (await response.json()).ok !== true) throw new Error('Unconfirmed');
-      status.textContent = ui('received');
       form.reset();
+      setStatus('received');
     } catch {
-      status.textContent = ui('failed') + ' ' + config.email + '.';
+      setStatus('failed');
     } finally {
       clearTimeout(timer);
-      submit.disabled = false;
+      fields.forEach(field => { field.disabled = false; });
       updateIntent();
     }
   }
@@ -306,7 +317,7 @@
         return;
       }
     }
-    if (config.endpoint && location.protocol !== 'file:') post(payload);
+    if (config.endpoint) post(payload);
     else prepareEmail(payload);
   });
 })();
