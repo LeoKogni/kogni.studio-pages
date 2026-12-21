@@ -19,9 +19,9 @@
   <link rel="preload" href="fonts/OpenSans-Regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="art/opera-board.webp" as="image">
   <link rel="preload" href="art/opera-pieces.webp" as="image">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=d95c08d789ce">
   <script id="settings" type="application/json">{"email":"leo@kogni.studio","bookingUrl":"","privacyUrl":"","endpoint":"https://kogni-inquiries.round-rice-0f19.workers.dev/api/vendor-inquiries","meta":{"title":["Kogni.Studio | Banking & Payment Systems Engineering in Mexico","Kogni.Studio | Ingeniería bancaria y de sistemas de pago en México"],"description":["SPEI, CoDi, core banking middleware and automated reconciliation for Mexican banks and SOFIPOs, deployed inside the institution’s perimeter.","SPEI, CoDi, integración con el core bancario y conciliación automática para bancos y SOFIPOs en México, dentro de la infraestructura de cada institución."]},"ui":{"draftTitle":["Your email draft is ready","Tu borrador está listo"],"draftBody":["Send the message in your email app to complete the request. If it didn’t open, copy the text below and email it to","Envía el mensaje desde tu aplicación de correo para completar la solicitud. Si no se abrió, copia el texto y envíalo a"],"copy":["Copy message","Copiar mensaje"],"copied":["Message copied","Mensaje copiado"],"manual":["Select the text and copy it manually.","Selecciona el texto y cópialo manualmente."],"retry":["Open email app","Abrir correo"],"greeting":["Hello Kogni.Studio,","Hola, Kogni.Studio."],"invalid":["Please enter at least two characters.","Escribe al menos dos caracteres."],"busy":["Sending request…","Enviando solicitud…"],"received":["Thank you. Your request was sent to Kogni.Studio.","Gracias. Tu solicitud se envió a Kogni.Studio."],"failed":["We couldn’t confirm delivery. Your entries are still here. Try again or email us at","No pudimos confirmar la entrega. Tus datos siguen en el formulario. Inténtalo de nuevo o escríbenos a"]},"submit":{"dossier":["Request Vendor Dossier","Solicitar expediente"],"review":["Schedule Architecture Review","Agendar revisión de arquitectura"],"roster":["Request Specialist Roster & Dossier","Solicitar perfiles y expediente"],"architecture":["Request Reference Architecture","Solicitar arquitectura de referencia"]}}</script>
-  <script defer src="app.js?v=f4a03b555442"></script>
+  <script defer src="app.js?v=1bd0fe14757b"></script>
 </head>
 <body id="top">
 <a class="skip" href="#main"><span data-alt="Saltar al contenido">Skip to content</span></a>
@@ -45,10 +45,10 @@
     <div class="stage">
       <canvas class="filaments" aria-hidden="true"></canvas>
       <opera-game class="art" aria-hidden="true">
-        <img class="opera-board" src="art/opera-board.webp" width="2240" height="1904" alt="" fetchpriority="high" hidden>
-        <img class="opera-atlas" src="art/opera-pieces.webp" width="1620" height="876" alt="" fetchpriority="high" hidden>
-        <canvas></canvas>
-        <img class="opera-poster" src="art/opera-start.webp" width="1600" height="1360" alt="" loading="lazy">
+        <img class="opera-poster" src="art/opera-start.webp?v=fec64b1332d6" width="1600" height="1360" alt="" fetchpriority="high">
+        <img class="opera-board" src="art/opera-board.webp" width="2240" height="1904" alt="" hidden>
+        <img class="opera-atlas" src="art/opera-pieces.webp" width="1620" height="876" alt="" hidden>
+        <canvas hidden></canvas>
       </opera-game>
       <div class="wrap opening">
         <div class="hero-copy">

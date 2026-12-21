@@ -526,35 +526,60 @@ function createPainter(ctx,atlas) {
   }
   return {paint};
 }
+async function loadArtwork(image) {
+  // A browser can reject decode() even when the image is ready to draw.
+  if (image.decode) {
+    try { await image.decode(); return; }
+    catch { /* Check the actual load state below. */ }
+  }
+  if (!image.complete) {
+    await new Promise((resolve,reject)=>{
+      image.addEventListener('load',resolve,{once:true});
+      image.addEventListener('error',reject,{once:true});
+    });
+  }
+  if (!image.naturalWidth) throw new Error('Chess artwork unavailable');
+}
+
 // The hero owns the animation clock so the board and engraved lines pause together.
 class OperaGame extends HTMLElement {
   connectedCallback() {
-    this.canvas=this.querySelector('canvas');
-    this.time=0;
-    this.wrapped=false;
-    this.resizeObserver=new ResizeObserver(()=>this.resize());
-    this.resizeObserver.observe(this);
-    this.ready=this.init();
+    if (!this.canvas) {
+      this.canvas=this.querySelector('canvas');
+      this.board=this.querySelector('.opera-board');
+      this.poster=this.querySelector('.opera-poster');
+      this.time=0;
+      this.canvas.addEventListener('contextlost',()=>this.showPoster());
+      this.canvas.addEventListener('contextrestored',()=>{this.ready=this.init()});
+      this.onResize=()=>this.resize();
+      if ('ResizeObserver' in window) this.resizeObserver=new ResizeObserver(this.onResize);
+      this.ready=this.init();
+    }
+    if (this.resizeObserver) this.resizeObserver.observe(this);
+    else window.addEventListener('resize',this.onResize);
+    this.resize();
   }
   disconnectedCallback() {
-    this.resizeObserver.disconnect();
+    this.resizeObserver?.disconnect();
+    window.removeEventListener('resize',this.onResize);
+  }
+  showPoster() {
+    this.painter=null;
+    this.painted=undefined;
+    this.board.hidden=this.canvas.hidden=true;
+    this.poster.hidden=false;
+    this.poster.style.opacity='';
   }
   async init() {
-    const board=this.querySelector('.opera-board');
     const atlas=this.querySelector('.opera-atlas');
     try {
-      await Promise.all([board.decode(),atlas.decode()]);
+      await Promise.all([loadArtwork(this.board),loadArtwork(atlas)]);
       const ctx=this.canvas.getContext('2d');
-      if(!ctx)throw new Error('Canvas unavailable');
+      if(!ctx || ctx.isContextLost?.())throw new Error('Canvas unavailable');
       this.painter=createPainter(ctx,atlas);
       this.resize();
-      this.querySelector('.opera-poster').remove();
-      board.hidden=false;
     } catch {
-      // The supplied static position also covers image decode and canvas failures.
-      this.classList.add('fallback');
-      this.canvas.hidden=true;
-      this.painter=null;
+      this.showPoster();
     }
   }
   resize() {
@@ -563,15 +588,13 @@ class OperaGame extends HTMLElement {
     if(width===this.canvas.width && this.painted!==undefined)return;
     this.canvas.width=width;
     this.canvas.height=Math.round(width*.85);
+    // Reveal both live layers together after the first full frame is drawn.
     this.draw(true);
+    this.board.hidden=this.canvas.hidden=false;
   }
   advance(seconds) {
-    if(!this.painter)return;
-    this.time+=seconds;
-    if(this.time>=duration){
-      this.time%=duration;
-      this.wrapped=true;
-    }
+    if(!this.painter || this.painted===undefined)return;
+    this.time=(this.time+seconds)%duration;
     this.draw();
   }
   draw(force=false) {
@@ -581,8 +604,14 @@ class OperaGame extends HTMLElement {
     if(force||!still||this.painted!==index||!this.still)this.painter.paint(frame);
     this.painted=index;
     this.still=still;
-    const alpha=Math.min(this.wrapped?smooth(time/.42):1,smooth((duration-time)/.48));
-    this.canvas.style.opacity=String(alpha);
+    // Dissolve into the opening position without ever showing an empty board.
+    const reset=smooth((time-duration+.48)/.48);
+    if (reset>0) {
+      this.poster.style.opacity=String(reset);
+      this.poster.hidden=false;
+    } else if (!this.poster.hidden) {
+      this.poster.hidden=true;
+    }
   }
 }
 if(!customElements.get('opera-game'))customElements.define('opera-game',OperaGame);
@@ -594,8 +623,7 @@ if(!customElements.get('opera-game'))customElements.define('opera-game',OperaGam
   const canvas = stage.querySelector('.filaments');
   const game = stage.querySelector('opera-game');
   const motion = stage.querySelector('.motion');
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+  const ctx = canvas?.getContext('2d');
 
   const preference = matchMedia('(prefers-reduced-motion: reduce)');
   let paused = preference.matches;
@@ -604,6 +632,7 @@ if(!customElements.get('opera-game'))customElements.define('opera-game',OperaGam
   const ink=['#283aff','#3975ff','#448cff','#7361ff','#607dff'];
 
   function size() {
+    if (!ctx) return;
     const ratio=Math.min(2,window.devicePixelRatio||1);
     width=canvas.clientWidth;
     height=canvas.clientHeight;
@@ -662,10 +691,10 @@ if(!customElements.get('opera-game'))customElements.define('opera-game',OperaGam
     ctx.globalCompositeOperation='source-over';
   }
   function step(now) {
-    if (lastMove) game.advance(Math.min(.115,(now-lastMove)/1000));
+    if (lastMove) game.advance?.(Math.min(.115,(now-lastMove)/1000));
     lastMove=now;
     if (!previous) previous=now;
-    if (now-previous>=1000/30) {
+    if (ctx && now-previous>=1000/30) {
       elapsed+=Math.min(55,now-previous);
       previous=now;
       x+=(targetX-x)*.054; y+=(targetY-y)*.054;
@@ -679,6 +708,12 @@ if(!customElements.get('opera-game'))customElements.define('opera-game',OperaGam
     motion.classList.toggle('paused', paused);
     if (!paused && visible && !document.hidden) frame=requestAnimationFrame(step);
   }
+  // Restoring a tab or history entry need not trigger a new intersection event.
+  function restore() {
+    const box = stage.getBoundingClientRect();
+    visible = box.bottom > 0 && box.top < window.innerHeight;
+    sync();
+  }
   stage.addEventListener('pointermove',event=>{
     if(paused||event.pointerType!=='mouse') return;
     const r=stage.getBoundingClientRect();
@@ -689,9 +724,18 @@ if(!customElements.get('opera-game'))customElements.define('opera-game',OperaGam
   motion.hidden=false;
   motion.addEventListener('click',()=>{paused=!paused;sync();});
   preference.addEventListener('change',()=>{paused=preference.matches;sync();});
-  document.addEventListener('visibilitychange',sync);
-  new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;sync();}).observe(stage);
-  new ResizeObserver(size).observe(canvas);
+  document.addEventListener('visibilitychange',restore);
+  window.addEventListener('pageshow',restore);
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(entries=>{
+      visible=entries[entries.length-1].isIntersecting;
+      sync();
+    }).observe(stage);
+  } else {
+    window.addEventListener('scroll',restore,{passive:true});
+  }
+  if (ctx && 'ResizeObserver' in window) new ResizeObserver(size).observe(canvas);
+  else window.addEventListener('resize',size);
   size();sync();
 })();
 

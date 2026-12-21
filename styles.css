@@ -151,8 +151,8 @@ header .brand { font:700 28px/1 "Space Grotesk",var(--sans); letter-spacing:-.02
              radial-gradient(ellipse 47% 25% at 51% 72%,#183bba44,transparent);
 }
 .art img,.art canvas { position:absolute; inset:0; width:100%; height:100% }
-.art .opera-poster { mask-image:radial-gradient(ellipse 68% 68%,black 64%,transparent 100%) }
-@media (scripting:enabled) { .art:not(.fallback) .opera-poster { display:none } }
+.art .opera-poster { z-index:1 }
+.art .opera-atlas { display:none!important }
 .motion { position:absolute;right:max(2.4vw,calc(50% - 735px));bottom:25px;width:44px;height:44px;display:grid;place-items:center;color:#d3deff; border:1px solid #afc2ff4d;border-radius:50%;background:#0004145c; }
 .motion:hover { color:white;border-color:#fff }
 .motion:not(.paused) .when-still,.motion.paused .when-playing { display:none }
